@@ -1211,6 +1211,9 @@ namespace oomph
     /// Setup lookup schemes which establish which elements are located
     /// next to mesh's boundaries. Doc in outfile (if it's open).
     void setup_boundary_element_info(std::ostream& outfile);
+    
+    /// Throw an exception if inverted elements are detected after snapping.
+    static bool Throw_if_inverted_after_snapping;
 
 
   protected:

@@ -343,6 +343,9 @@ namespace oomph
       // the global (non-region-specific) element volume constraint.
       std::stringstream input_string;
       input_string << "pq2.0aAa" << element_volume;
+      
+      // Enable mesh quality statistics and consistency checks.
+      //input_string << "V";
 
       // input_string << "Vpq1.414Aa" << element_volume;
       // << "Q"; // Q for quiet!
@@ -367,6 +370,12 @@ namespace oomph
                               // to be required; determined by trial and
                               // error.
       }
+      
+      // Prevent TetGen from merging coplanar facets.
+      //input_string << "M";
+
+      // Print the actual TetGen switches for debugging.
+      oomph_info << "TetGen switches: " << input_string.str() << std::endl;
 
       // Now convert to a C-style string
       char tetswitches[100];

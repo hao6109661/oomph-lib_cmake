@@ -91,6 +91,8 @@ namespace oomph
   /// error in the setup of the boundary coordinates
   //================================================================
   double TetMeshBase::Tolerance_for_boundary_finding = 1.0e-5;
+  
+  bool TetMeshBase::Throw_if_inverted_after_snapping = true;
 
 
   //================================================================
@@ -648,6 +650,29 @@ namespace oomph
       nod_pt->position(x);
       old_nodal_posn[nod_pt] = x;
     }
+    
+    // Enable snapping diagnostics with OOMPH_SNAP_DEBUG=1.
+    const char* debug_env = std::getenv("OOMPH_SNAP_DEBUG");
+
+    bool output_snap_debug = false;
+
+    if (debug_env != nullptr)
+    {
+      if (std::string(debug_env) == "1")
+      {
+        output_snap_debug = true;
+      }
+    }
+
+    // Output the mesh before snapping.
+    if (output_snap_debug)
+    {
+      std::ofstream before_file("RESLT/snap_before.vtu");
+
+      this->output_paraview(before_file, 3);
+
+      before_file.close();
+    }
 
     // Loop over all boundaries
     unsigned n_bound = this->nboundary();
@@ -924,6 +949,109 @@ namespace oomph
         }
       }
     }
+    
+    
+
+    // Output snapping diagnostics in oomph-lib Tecplot format.
+    if (output_snap_debug)
+    {
+      // Output the mesh after snapping.
+      std::ofstream after_file("RESLT/snap_after.vtu");
+
+      this->output_paraview(after_file, 3);
+
+      after_file.close();
+
+
+      // Output the nodal snapping displacements.
+      std::ofstream displacement_file("RESLT/snap_displacement.dat");
+
+      displacement_file << std::setprecision(17);
+
+      const double displacement_tolerance = 1.0e-14;
+
+      unsigned number_of_moved_nodes = 0;
+
+      double maximum_displacement = 0.0;
+
+      // Loop over all nodes in the mesh.
+      for (unsigned n = 0; n < nnod; n++)
+      {
+        Node* nod_pt = node_pt(n);
+
+        // Position before snapping.
+        const Vector<double>& x_old = old_nodal_posn.at(nod_pt);
+
+        // Compute the displacement vector.
+        double dx[3];
+
+        double displacement_squared = 0.0;
+
+        for (unsigned i = 0; i < 3; i++)
+        {
+          dx[i] = nod_pt->x(i) - x_old[i];
+
+          displacement_squared += dx[i] * dx[i];
+        }
+
+        const double displacement =
+        std::sqrt(displacement_squared);
+
+        if (displacement > maximum_displacement)
+        {
+          maximum_displacement = displacement;
+        }
+
+        // Only output nodes with non-negligible displacements.
+        if (displacement > displacement_tolerance)
+        {
+          // Separate consecutive displacement lines.
+          // oomph-convert -p3 interprets each group as a separate line.
+          if (number_of_moved_nodes > 0)
+          {
+            displacement_file << "ZONE I=2\n";
+          }
+
+          // Point 1: Before snapping.
+          displacement_file
+            << x_old[0] << " "
+            << x_old[1] << " "
+            << x_old[2] << " "
+            << dx[0] << " "
+            << dx[1] << " "
+            << dx[2] << " "
+            << displacement << " "
+            << n << "\n";
+
+          // Point 2: After snapping.
+          displacement_file
+            << nod_pt->x(0) << " "
+            << nod_pt->x(1) << " "
+            << nod_pt->x(2) << " "
+            << dx[0] << " "
+            << dx[1] << " "
+            << dx[2] << " "
+            << displacement << " "
+            << n << "\n";
+
+          number_of_moved_nodes++;
+        }
+      }
+
+      displacement_file.close();
+
+
+      // Report statistics.
+      oomph_info
+        << "\nSNAPPING_DIAGNOSTICS:\n"
+        << "  Number of mesh nodes: " << nnod << "\n"
+        << "  Number of moved nodes: "
+        << number_of_moved_nodes << "\n"
+        << "  Maximum displacement: "
+        << maximum_displacement << "\n"
+        << std::endl;
+    }
+
 
     // Check if any element is inverted
     bool some_element_is_inverted = false;
@@ -996,8 +1124,20 @@ namespace oomph
         << "variant of one of the functors in src/mesh_smoothing to switch\n"
         << "to harmonic mapping\n"
         << std::endl;
-      throw OomphLibError(
-        error_message.str(), OOMPH_CURRENT_FUNCTION, OOMPH_EXCEPTION_LOCATION);
+      
+      if (Throw_if_inverted_after_snapping)
+      {
+        throw OomphLibError(
+        error_message.str(),
+        OOMPH_CURRENT_FUNCTION,
+        OOMPH_EXCEPTION_LOCATION);
+      }
+      else
+      {
+        oomph_info << "\nWARNING: "
+                   << error_message.str()
+                   << std::endl;
+      }
     }
     else
     {
