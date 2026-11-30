@@ -558,14 +558,13 @@ namespace oomph
             const Point e13 = subtract(x[3], x[1]);
             const Point n012 = cross(e01, e02);
             const Point n023 = cross(e02, e03);
-            const Point normal = {n012[0] + n023[0],
-                                  n012[1] + n023[1],
-                                  n012[2] + n023[2]};
+            const Point normal = {
+              n012[0] + n023[0], n012[1] + n023[1], n012[2] + n023[2]};
             const double diagonal02 = dot(e02, e02);
             const double diagonal13 = dot(e13, e13);
             const double scale = std::sqrt(std::max(diagonal02, diagonal13));
-            const double normal_size = std::sqrt(
-              std::max(dot(n012, n012), dot(n023, n023)));
+            const double normal_size =
+              std::sqrt(std::max(dot(n012, n012), dot(n023, n023)));
             // Scale the planarity tolerance by the size of the quad.
             if (std::abs(dot(n012, e03)) > 1.0e-8 * scale * normal_size)
             {
@@ -593,10 +592,10 @@ namespace oomph
               facets.emplace_back(
                 Vector<unsigned>{vertices[i], vertices[i + 1], vertices[i + 2]},
                 marker);
-              facets.emplace_back(
-                Vector<unsigned>{
-                  vertices[i], vertices[i + 2], vertices[(i + 3) % 4]},
-                marker);
+              facets.emplace_back(Vector<unsigned>{vertices[i],
+                                                   vertices[i + 2],
+                                                   vertices[(i + 3) % 4]},
+                                  marker);
               continue;
             }
           }

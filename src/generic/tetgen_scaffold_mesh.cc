@@ -725,8 +725,8 @@ namespace oomph
   {
   }
 
-  TetgenScaffoldMesh::TetgenScaffoldMesh(
-    tetgenio& tetgen_data, const std::set<double>* region_ids_pt)
+  TetgenScaffoldMesh::TetgenScaffoldMesh(tetgenio& tetgen_data,
+                                         const std::set<double>* region_ids_pt)
   {
     const bool use_face_markers = (region_ids_pt != nullptr);
 
