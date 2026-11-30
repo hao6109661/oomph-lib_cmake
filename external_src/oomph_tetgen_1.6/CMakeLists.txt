@@ -33,6 +33,8 @@ oomph_library_config(
   HEADERS ${HEADERS}
   SOURCES ${SOURCES})
 
+target_compile_definitions(${LIBNAME} PUBLIC TETLIBRARY)
+
 # Silence the annoying warnings produced by this library
 include(OomphTargetSilenceWarnings)
 oomph_target_silence_warnings(

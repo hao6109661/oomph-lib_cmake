@@ -26,6 +26,8 @@
 #ifndef OOMPH_TETGEN_SCAFFOLD_MESH_HEADER
 #define OOMPH_TETGEN_SCAFFOLD_MESH_HEADER
 
+#include <set>
+
 #include "mesh.h"
 #include "Telements.h"
 
@@ -56,6 +58,10 @@ namespace oomph
 
     /// Constructor using direct tetgenio object
     TetgenScaffoldMesh(tetgenio& tetgen_data);
+
+    /// Use marked faces and declared region IDs when region_ids_pt is set.
+    TetgenScaffoldMesh(tetgenio& tetgen_data,
+                       const std::set<double>* region_ids_pt);
 
     /// Empty destructor
     ~TetgenScaffoldMesh() {}

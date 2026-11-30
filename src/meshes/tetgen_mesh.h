@@ -37,6 +37,8 @@
 #include "mpi.h"
 #endif
 
+#include <array>
+
 #include "generic/tetgen_scaffold_mesh.h"
 #include "generic/tet_mesh.h"
 
@@ -344,6 +346,11 @@ namespace oomph
       std::stringstream input_string;
       input_string << "pq2.0aAa" << element_volume;
 
+#ifdef OOMPH_HAS_NEW_TETGEN
+      // Optimise slivers before snapping the higher-order mesh.
+      input_string << "o/165";
+#endif
+
       // input_string << "Vpq1.414Aa" << element_volume;
       // << "Q"; // Q for quiet!
       // << "V"; // V for verbose incl. quality output!
@@ -379,7 +386,7 @@ namespace oomph
       tetrahedralize(tetswitches, &in, this->Tetgenio_pt);
 
       // Build scaffold
-      Tmp_mesh_pt = new TetgenScaffoldMesh(*this->Tetgenio_pt);
+      build_tetgen_scaffold(internal_surface_pt);
 
       // If any of the objects are different regions then we need to use
       // the atributes
@@ -441,11 +448,6 @@ namespace oomph
       Vector<double>* const& target_element_volume_in_region_pt,
       tetgenio& tetgen_io)
     {
-      // Pointer to Tetgen facet
-      tetgenio::facet* f;
-      // Pointer to Tetgen polygon
-      tetgenio::polygon* p;
-
       // Start all indices from 1 (it's a choice and we've made it
       tetgen_io.firstnumber = 1;
       /// ALH: This may not be needed
@@ -514,81 +516,124 @@ namespace oomph
         }
       }
 
-      // Now the facets
-      unsigned n_outer_facet = outer_boundary_pt->nfacet();
-      tetgen_io.numberoffacets = n_outer_facet;
-      Vector<unsigned> n_inner_facet(n_internal);
+      // Collect the PLC facets before allocating the TetGen arrays.
+      Vector<std::pair<Vector<unsigned>, unsigned>> facets;
+      const auto collect_facets =
+        [&](TetMeshFacetedSurface& surface, const unsigned offset)
+      {
+        for (unsigned n = 0; n < surface.nfacet(); ++n)
+        {
+          Vector<unsigned> vertices = surface.vertex_index_in_tetgen(n);
+          for (unsigned& vertex : vertices)
+          {
+            // Apply the surface offset and TetGen's one-based numbering.
+            vertex += offset + 1;
+          }
+          const unsigned marker = surface.one_based_facet_boundary_id(n);
+#ifdef OOMPH_HAS_NEW_TETGEN
+          if (vertices.size() == 4)
+          {
+            // A TetGen facet is planar. Split a warped quad into two
+            // separate facets while retaining its oomph-lib boundary ID.
+            using Point = std::array<double, 3>;
+            const auto subtract = [](const Point& a, const Point& b)
+            { return Point{a[0] - b[0], a[1] - b[1], a[2] - b[2]}; };
+            const auto cross = [](const Point& a, const Point& b)
+            {
+              return Point{a[1] * b[2] - a[2] * b[1],
+                           a[2] * b[0] - a[0] * b[2],
+                           a[0] * b[1] - a[1] * b[0]};
+            };
+            const auto dot = [](const Point& a, const Point& b)
+            { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; };
+            Point x[4];
+            for (unsigned i = 0; i < 4; ++i)
+            {
+              const double* point = &tetgen_io.pointlist[3 * (vertices[i] - 1)];
+              x[i] = {point[0], point[1], point[2]};
+            }
+            const Point e01 = subtract(x[1], x[0]);
+            const Point e02 = subtract(x[2], x[0]);
+            const Point e03 = subtract(x[3], x[0]);
+            const Point e13 = subtract(x[3], x[1]);
+            const Point n012 = cross(e01, e02);
+            const Point n023 = cross(e02, e03);
+            const Point normal = {n012[0] + n023[0],
+                                  n012[1] + n023[1],
+                                  n012[2] + n023[2]};
+            const double diagonal02 = dot(e02, e02);
+            const double diagonal13 = dot(e13, e13);
+            const double scale = std::sqrt(std::max(diagonal02, diagonal13));
+            const double normal_size = std::sqrt(
+              std::max(dot(n012, n012), dot(n023, n023)));
+            // Scale the planarity tolerance by the size of the quad.
+            if (std::abs(dot(n012, e03)) > 1.0e-8 * scale * normal_size)
+            {
+              // In projection onto the facet normal, both triangles
+              // must preserve the polygon's winding.
+              const bool valid02 =
+                dot(n012, normal) > 0.0 && dot(n023, normal) > 0.0;
+              const bool valid13 =
+                dot(cross(subtract(x[2], x[1]), e13), normal) > 0.0 &&
+                dot(cross(e13, subtract(x[0], x[1])), normal) > 0.0;
+              if (!valid02 && !valid13)
+              {
+                throw OomphLibError(
+                  "No valid diagonal for warped TetGen facet " +
+                    std::to_string(marker),
+                  OOMPH_CURRENT_FUNCTION,
+                  OOMPH_EXCEPTION_LOCATION);
+              }
+
+              unsigned i = 0;
+              if (!valid02 || (valid13 && diagonal13 < diagonal02))
+              {
+                i = 1;
+              }
+              facets.emplace_back(
+                Vector<unsigned>{vertices[i], vertices[i + 1], vertices[i + 2]},
+                marker);
+              facets.emplace_back(
+                Vector<unsigned>{
+                  vertices[i], vertices[i + 2], vertices[(i + 3) % 4]},
+                marker);
+              continue;
+            }
+          }
+#endif
+          facets.emplace_back(std::move(vertices), marker);
+        }
+      };
+
+      collect_facets(*outer_boundary_pt, 0);
       for (unsigned h = 0; h < n_internal; ++h)
       {
-        n_inner_facet[h] = internal_surface_pt[h]->nfacet();
-        tetgen_io.numberoffacets += n_inner_facet[h];
+        collect_facets(*internal_surface_pt[h], internal_vertex_offset[h]);
       }
 
+      tetgen_io.numberoffacets = facets.size();
       tetgen_io.facetlist = new tetgenio::facet[tetgen_io.numberoffacets];
       tetgen_io.facetmarkerlist = new int[tetgen_io.numberoffacets];
-
-      counter = 0;
-      for (unsigned n = 0; n < n_outer_facet; ++n)
+      for (int n = 0; n < tetgen_io.numberoffacets; ++n)
       {
-        // Set pointer to facet
-        f = &tetgen_io.facetlist[counter];
-        f->numberofpolygons = 1;
-        f->polygonlist = new tetgenio::polygon[f->numberofpolygons];
-        f->numberofholes = 0;
-        f->holelist = NULL;
-        p = &f->polygonlist[0];
-
-        Vector<unsigned> facet = outer_boundary_pt->vertex_index_in_tetgen(n);
-
-        p->numberofvertices = facet.size();
-        p->vertexlist = new int[p->numberofvertices];
-        for (int i = 0; i < p->numberofvertices; ++i)
-        {
-          // The offset here is because we have insisted on 1-based indexing
-          p->vertexlist[i] = facet[i] + 1;
-        }
-
-        // Set up the boundary markers
-        tetgen_io.facetmarkerlist[counter] =
-          outer_boundary_pt->one_based_facet_boundary_id(n);
-        // Increase the counter
-        ++counter;
+        tetgenio::facet& f = tetgen_io.facetlist[n];
+        f.numberofpolygons = 1;
+        f.polygonlist = new tetgenio::polygon[1];
+        f.numberofholes = 0;
+        f.holelist = nullptr;
+        tetgenio::polygon& p = f.polygonlist[0];
+        const auto& vertices = facets[n].first;
+        p.numberofvertices = vertices.size();
+        p.vertexlist = new int[p.numberofvertices];
+        std::copy(vertices.begin(), vertices.end(), p.vertexlist);
+        tetgen_io.facetmarkerlist[n] = facets[n].second;
       }
 
-      // Initialise the number of holes
+      // Count the holes and regions.
       tetgen_io.numberofholes = 0;
-      // and the number of regions
       tetgen_io.numberofregions = 0;
-
-      // Loop over the internal stuff
       for (unsigned h = 0; h < n_internal; ++h)
       {
-        for (unsigned n = 0; n < n_inner_facet[h]; ++n)
-        {
-          // Set pointer to facet
-          f = &tetgen_io.facetlist[counter];
-          f->numberofpolygons = 1;
-          f->polygonlist = new tetgenio::polygon[f->numberofpolygons];
-          f->numberofholes = 0;
-          f->holelist = NULL;
-          p = &f->polygonlist[0];
-
-          Vector<unsigned> facet =
-            internal_surface_pt[h]->vertex_index_in_tetgen(n);
-
-          p->numberofvertices = facet.size();
-          p->vertexlist = new int[p->numberofvertices];
-          for (int i = 0; i < p->numberofvertices; ++i)
-          {
-            // Add the 1-based and vertex offsets to get these number correct
-            p->vertexlist[i] = facet[i] + internal_vertex_offset[h] + 1;
-          }
-          // Set up the boundary markers
-          tetgen_io.facetmarkerlist[counter] =
-            internal_surface_pt[h]->one_based_facet_boundary_id(n);
-          ++counter;
-        }
-
         // If it's a hole/region add it
         TetMeshFacetedClosedSurface* srf_pt =
           dynamic_cast<TetMeshFacetedClosedSurface*>(internal_surface_pt[h]);
@@ -735,6 +780,10 @@ namespace oomph
     void deep_copy_of_tetgenio(tetgenio* const& input_pt, tetgenio*& output_pt);
 
   protected:
+    /// Build the scaffold for a mesh generated from the given surfaces.
+    void build_tetgen_scaffold(
+      const Vector<TetMeshFacetedSurface*>& internal_surface_pt);
+
     /// Build mesh from scaffold
     void build_from_scaffold(TimeStepper* time_stepper_pt,
                              const bool& use_attributes);

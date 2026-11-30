@@ -37,6 +37,35 @@
 
 namespace oomph
 {
+  template<class ELEMENT>
+  void TetgenMesh<ELEMENT>::build_tetgen_scaffold(
+    const Vector<TetMeshFacetedSurface*>& internal_surface_pt)
+  {
+#ifdef OOMPH_HAS_NEW_TETGEN
+    std::set<double> region_ids;
+    for (TetMeshFacetedSurface* surface_pt : internal_surface_pt)
+    {
+      auto* closed_surface_pt =
+        dynamic_cast<TetMeshFacetedClosedSurface*>(surface_pt);
+      if (closed_surface_pt != nullptr)
+      {
+        const unsigned n = closed_surface_pt->ninternal_point_for_tetgen();
+        for (unsigned i = 0; i < n; ++i)
+        {
+          if (closed_surface_pt->internal_point_identifies_region_for_tetgen(i))
+          {
+            region_ids.insert(closed_surface_pt->region_id_for_tetgen(i));
+          }
+        }
+      }
+    }
+    Tmp_mesh_pt = new TetgenScaffoldMesh(*Tetgenio_pt, &region_ids);
+#else
+    static_cast<void>(internal_surface_pt);
+    Tmp_mesh_pt = new TetgenScaffoldMesh(*Tetgenio_pt);
+#endif
+  }
+
   ///////////////////////////////////////////////////////////////////////
   ///////////////////////////////////////////////////////////////////////
   ///////////////////////////////////////////////////////////////////////

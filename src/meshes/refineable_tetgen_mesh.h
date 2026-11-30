@@ -128,6 +128,11 @@ namespace oomph
       std::stringstream input_string_stream;
       input_string_stream << "Vqra";
 
+#ifdef OOMPH_HAS_NEW_TETGEN
+      // Optimise slivers before snapping the higher-order mesh.
+      input_string_stream << "o/165L/1.2";
+#endif
+
       // Convert to a *char
       char tetswitches[100];
       snprintf(tetswitches,
@@ -139,7 +144,7 @@ namespace oomph
       tetrahedralize(tetswitches, tetgen_input_pt, this->Tetgenio_pt);
 
       // Build scaffold
-      this->Tmp_mesh_pt = new TetgenScaffoldMesh(*this->Tetgenio_pt);
+      this->build_tetgen_scaffold(internal_surface_pt);
 
       // Convert mesh from scaffold to actual mesh
       this->build_from_scaffold(time_stepper_pt, use_attributes);

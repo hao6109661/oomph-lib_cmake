@@ -721,7 +721,15 @@ namespace oomph
   /// determined from the face boundary information.
   //======================================================================
   TetgenScaffoldMesh::TetgenScaffoldMesh(tetgenio& tetgen_data)
+    : TetgenScaffoldMesh(tetgen_data, nullptr)
   {
+  }
+
+  TetgenScaffoldMesh::TetgenScaffoldMesh(
+    tetgenio& tetgen_data, const std::set<double>* region_ids_pt)
+  {
+    const bool use_face_markers = (region_ids_pt != nullptr);
+
     // Find the number of elements
     unsigned n_element = static_cast<unsigned>(tetgen_data.numberoftetrahedra);
 
@@ -778,7 +786,13 @@ namespace oomph
             static_cast<unsigned>(tetgen_data.tetrahedronlist[k]);
           k++;
         }
-        Element_attribute[i] = tetgen_data.tetrahedronattributelist[i];
+        const double attribute = tetgen_data.tetrahedronattributelist[i];
+        // TetGen 1.6.1 labels unseeded regions automatically. Oomph-lib
+        // groups them under region zero. Keep TetGen's own labels intact.
+        if (!use_face_markers || region_ids_pt->count(attribute) != 0)
+        {
+          Element_attribute[i] = attribute;
+        }
       }
     }
 
@@ -796,7 +810,7 @@ namespace oomph
 
     // Flag for boundary markers
     unsigned boundary_markers_flag = 0;
-    if (tetgen_data.pointmarkerlist != 0)
+    if (!use_face_markers && tetgen_data.pointmarkerlist != 0)
     {
       boundary_markers_flag = 1;
     }
@@ -874,8 +888,28 @@ namespace oomph
       second_node[i] =
         static_cast<unsigned>(tetgen_data.trifacelist[3 * i + 1]);
       third_node[i] = static_cast<unsigned>(tetgen_data.trifacelist[3 * i + 2]);
-      face_boundary[i] =
-        static_cast<unsigned>(tetgen_data.trifacemarkerlist[i]);
+      if (use_face_markers)
+      {
+        // A zero or negative marker does not name an oomph-lib boundary.
+        if (tetgen_data.trifacemarkerlist != nullptr)
+        {
+          const int marker = tetgen_data.trifacemarkerlist[i];
+          if (marker > 0)
+          {
+            face_boundary[i] = static_cast<unsigned>(marker);
+            // A point marker can be a segment marker. Use the face to
+            // decide which vertices need a BoundaryNode.
+            bound[first_node[i] - 1] = face_boundary[i];
+            bound[second_node[i] - 1] = face_boundary[i];
+            bound[third_node[i] - 1] = face_boundary[i];
+          }
+        }
+      }
+      else
+      {
+        face_boundary[i] =
+          static_cast<unsigned>(tetgen_data.trifacemarkerlist[i]);
+      }
       if (face_boundary[i] > n_bound)
       {
         n_bound = face_boundary[i];
@@ -931,15 +965,18 @@ namespace oomph
       // ... -1 because node number begins at 1 in tetgen
       {
         // If the node is on a boundary, construct a boundary node
-        if ((boundary_markers_flag == 1) && (bound[global_node_number - 1] > 0))
+        if (bound[global_node_number - 1] > 0)
         {
           // Construct the boundary ndoe
           Node_pt[global_node_number - 1] =
             finite_element_pt(e)->construct_boundary_node(3);
 
           // Add to the boundary lookup scheme
-          add_boundary_node(bound[global_node_number - 1] - 1,
-                            Node_pt[global_node_number - 1]);
+          if (!use_face_markers)
+          {
+            add_boundary_node(bound[global_node_number - 1] - 1,
+                              Node_pt[global_node_number - 1]);
+          }
         }
         // Otherwise just construct a normal node
         else
@@ -968,16 +1005,18 @@ namespace oomph
         // ... -1 because node number begins at 1 in tetgen
         {
           // If we're on a boundary
-          if ((boundary_markers_flag == 1) &&
-              (bound[global_node_number - 1] > 0))
+          if (bound[global_node_number - 1] > 0)
           {
             // Construct the boundary ndoe
             Node_pt[global_node_number - 1] =
               finite_element_pt(e)->construct_boundary_node(j);
 
             // Add to the boundary lookup scheme
-            add_boundary_node(bound[global_node_number - 1] - 1,
-                              Node_pt[global_node_number - 1]);
+            if (!use_face_markers)
+            {
+              add_boundary_node(bound[global_node_number - 1] - 1,
+                                Node_pt[global_node_number - 1]);
+            }
           }
           else
           {
@@ -1139,7 +1178,8 @@ namespace oomph
           // Set the face index
           Face_index[e][i] = global_face_index;
           // Allocate the boundary index, if it's a boundary
-          if (global_face_index < n_face)
+          if (global_face_index < n_face &&
+              (!use_face_markers || face_boundary[global_face_index] > 0))
           {
             Face_boundary[e][i] = face_boundary[global_face_index];
             // Add the nodes to the boundary look-up scheme in
@@ -1219,6 +1259,11 @@ namespace oomph
     // must also lie on the bounadry
     for (unsigned i = 0; i < n_face; ++i)
     {
+      if (use_face_markers && face_boundary[i] == 0)
+      {
+        continue;
+      }
+
       {
         // Storage for the result of the intersection
         std::vector<unsigned> local_edge_index;
