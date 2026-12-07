@@ -379,8 +379,8 @@ namespace oomph
       char tetswitches[100];
       snprintf(
         tetswitches, sizeof(tetswitches), "%s", input_string.str().c_str());
-        
-      
+
+
       // Document the TetGen switches used for mesh generation.
       oomph_info << "TetGen switches: " << tetswitches << std::endl;
 
