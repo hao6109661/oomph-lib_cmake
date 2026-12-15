@@ -39,6 +39,7 @@ set(MUMPS_CMAKE_CONFIGURE_ARGS
     -DMUMPS_find_static=OFF # NOTE: using ON doesn't work on macOS!
     -Dgemmt=ON
     -DMUMPS_intsize64=OFF
+    -DCMAKE_C_FLAGS=-DPORD_INTSIZE64
     -DMUMPS_scotch=OFF
     -DMUMPS_parmetis=OFF
     -DMUMPS_metis=OFF
